@@ -1,24 +1,107 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 
-import { useColorScheme } from '@/hooks/use-color-scheme';
+import { AuthProvider } from '@/contexts/AuthContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
+import { useColorScheme } from 'react-native';
 
 export const unstable_settings = {
   anchor: '(tabs)',
 };
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const color = useColorScheme();
 
+  const headerColor = color === 'dark' ? '#1e293b' : '#f8fafc';
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <AuthProvider>
+      <ThemeProvider>
+        <Stack screenOptions={{
+          headerShown: false,
+          headerShadowVisible: false,
+          headerStyle: { backgroundColor: headerColor },
+          headerTintColor: color === 'dark' ? '#f8fafc' : '#1e293b',
+        }}>
+          <Stack.Screen name="(auth)" />
+          <Stack.Screen name="(tabs)" />
+
+
+          <Stack.Screen name="document/[id]"
+            options={{
+              presentation: 'modal',
+              headerShown: true,
+              title: '',
+
+
+            }}
+          />
+          <Stack.Screen name="item/[id]"
+            options={{
+              presentation: 'modal',
+              headerShown: true,
+              title: 'Edit Item',
+
+            }}
+          />
+          <Stack.Screen
+            name="edit-item/[id]"
+            options={{
+              presentation: 'modal',
+              headerShown: true,
+              title: 'Edit Item',
+
+            }}
+          />
+          <Stack.Screen name="add-item" />
+          <Stack.Screen name="create-invoice"
+            options={{
+              headerShown: true,
+              title: 'New Invoice',
+            }}
+          />
+          <Stack.Screen name="create-receipt"
+            options={{
+              headerShown: true,
+              title: 'New Receipt',
+            }}
+          />
+          <Stack.Screen name="edit-profile"
+            options={{
+
+              headerShown: true,
+              title: 'Edit Profile',
+
+            }}
+          />
+          <Stack.Screen name="business-settings"
+            options={{
+
+              headerShown: true,
+              title: 'Business Settings',
+
+            }}
+          />
+          <Stack.Screen name="invoice-settings"
+            options={{
+
+              headerShown: true,
+              title: 'Invoice Settings',
+
+            }}
+          />
+          <Stack.Screen name="backup-restore"
+            options={{
+
+              headerShown: true,
+              title: 'Backup & Restore',
+
+            }}
+          />
+
+        </Stack>
+        <StatusBar style="auto" />
+      </ThemeProvider>
+    </AuthProvider>
   );
 }
