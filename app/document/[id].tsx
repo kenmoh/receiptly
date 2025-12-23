@@ -169,7 +169,7 @@ Status: ${document.status}`;
       <Stack.Screen options={{
         title: document.doc_number,
         headerRight: () => (
-          <TouchableOpacity onPress={handleShare} style={styles.shareButton}>
+          <TouchableOpacity onPress={handleGeneratePDF} style={styles.shareButton}>
             <Ionicons name="share-outline" size={24} color={colors.text} />
           </TouchableOpacity>
         ),
