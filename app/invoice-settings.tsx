@@ -11,12 +11,13 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useAuth } from '../contexts/AuthContext';
+// import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
+import {useProfile} from '@/hooks/useProfile'
 
 export default function InvoiceSettings() {
     const { colors } = useTheme();
-    const { profile } = useAuth();
+    const { profile } = useProfile();
     const router = useRouter();
 
     const [invoicePrefix, setInvoicePrefix] = useState('INV');

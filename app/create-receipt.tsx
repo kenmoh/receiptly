@@ -1,3 +1,4 @@
+import { useProfile } from '@/hooks/useProfile';
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useRouter } from 'expo-router';
 import React, { useState } from 'react';
@@ -14,18 +15,17 @@ import {
     TouchableOpacity,
     View,
 } from 'react-native';
-import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDocuments } from '../hooks/useDocuments';
 import { useItems } from '../hooks/useItems';
+import { generatePDF, savePDFLocally, sharePDF } from '../lib/pdfGenerator';
 import { Item, LineItem } from '../types';
-
 type LineItemInput = Omit<LineItem, 'id' | 'document_id' | 'created_at'>;
 
 export default function CreateReceipt() {
     const { colors } = useTheme();
-    const { profile } = useAuth();
-    const { createDocument } = useDocuments();
+    const { profile } = useProfile();
+    const { createDocument, getDocumentById, updateDocument } = useDocuments();
     const { items } = useItems();
     const router = useRouter();
 
@@ -123,12 +123,30 @@ export default function CreateReceipt() {
                 shipping: 0,
                 total: totals.total,
                 notes: notes.trim() || null,
-                pdf_url: null,
+                pdf_path: null,
             };
 
-            await createDocument(doc, lineItems);
+            const docId = await createDocument(doc, lineItems);
 
-            Alert.alert('Success', 'Receipt created successfully', [
+            if (profile) {
+                // Get the full document with line items and doc_number
+                const fullDoc = await getDocumentById(docId);
+                if (fullDoc) {
+                    // Generate PDF
+                    const pdfUri = await generatePDF(fullDoc, profile);
+
+                    // Save PDF locally
+                    const savedPath = await savePDFLocally(pdfUri, fullDoc.doc_number);
+
+                    // Update document with PDF path
+                    await updateDocument(fullDoc.id, { pdf_path: savedPath });
+
+                    // Share PDF
+                    await sharePDF(pdfUri, fullDoc.doc_number);
+                }
+            }
+
+            Alert.alert('Success', 'Receipt created and shared successfully', [
                 { text: 'OK', onPress: () => router.back() },
             ]);
         } catch (error: any) {
@@ -155,7 +173,7 @@ export default function CreateReceipt() {
                         style={styles.saveButton}
                     >
                         <Text style={[styles.saveButtonText, loading && styles.saveButtonTextDisabled]}>
-                            {loading ? 'Saving...' : 'Save'}
+                            {loading ? 'Saving...' : 'Create & Share'}
                         </Text>
                     </TouchableOpacity>
                 )

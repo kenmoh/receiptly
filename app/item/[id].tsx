@@ -10,17 +10,20 @@ import {
     Text,
     TouchableOpacity,
     View,
+    Platform
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { supabase } from '../../lib/supabase';
+import { useItems } from '../../hooks/useItems';
 import { Item } from '../../types';
 
 export default function ItemDetail() {
     const { colors } = useTheme();
     const { id } = useLocalSearchParams();
+    const { getItemById, deleteItem } = useItems();
     const [item, setItem] = useState<Item | null>(null);
     const [loading, setLoading] = useState(true);
     const [deleting, setDeleting] = useState(false);
+    const [imageError, setImageError] = useState(false);
 
     useEffect(() => {
         loadItem();
@@ -28,14 +31,15 @@ export default function ItemDetail() {
 
     const loadItem = async () => {
         try {
-            const { data, error } = await supabase
-                .from('items')
-                .select('*')
-                .eq('id', id)
-                .single();
-
-            if (error) throw error;
-            setItem(data);
+            const data = await getItemById(id as string);
+            if (data) {
+                console.log('Loaded item:', data);
+                console.log('Image path:', data.image_path);
+                setItem(data);
+            } else {
+                Alert.alert('Error', 'Item not found');
+                router.back();
+            }
         } catch (error) {
             console.error('Error loading item:', error);
             Alert.alert('Error', 'Failed to load item');
@@ -57,13 +61,7 @@ export default function ItemDetail() {
                     onPress: async () => {
                         setDeleting(true);
                         try {
-                            const { error } = await supabase
-                                .from('items')
-                                .delete()
-                                .eq('id', item?.id);
-
-                            if (error) throw error;
-
+                            await deleteItem(item!.id);
                             Alert.alert('Success', 'Item deleted successfully', [
                                 { text: 'OK', onPress: () => router.back() },
                             ]);
@@ -79,15 +77,14 @@ export default function ItemDetail() {
     };
 
     const handleEdit = () => {
-        // Navigate to edit screen
-        router.push({ pathname: `/edit-item/[id]`, params: { id: item?.id! } });
+        router.push(`/edit-item/${item?.id}`);
     };
 
     const styles = createStyles(colors);
 
     if (loading) {
         return (
-            <View style={[styles.container, { backgroundColor: colors.background }]}>
+            <View style={[styles.container, styles.centerContent]}>
                 <ActivityIndicator size="large" color={colors.primary} />
             </View>
         );
@@ -95,7 +92,7 @@ export default function ItemDetail() {
 
     if (!item) {
         return (
-            <View style={[styles.container, { backgroundColor: colors.background }]}>
+            <View style={[styles.container, styles.centerContent]}>
                 <Text style={{ color: colors.text }}>Item not found</Text>
             </View>
         );
@@ -105,25 +102,31 @@ export default function ItemDetail() {
 
     return (
         <View style={styles.container}>
-            <Stack.Screen options={{
-                title: 'Item Details',
-                headerShown: true,
-                headerTintColor: colors.text,
-                headerStyle: { backgroundColor: colors.card },
-                headerRight: () => (
-                    <TouchableOpacity
-                        style={styles.headerButton}
-                        onPress={handleEdit}
-                    >
-                        <Ionicons name="pencil" size={24} color={colors.primary} />
-                    </TouchableOpacity>
-                )
-            }} />
+            <Stack.Screen
+                options={{
+                    title: 'Item Details',
+                    headerShown: true,
+                    headerTintColor: colors.text,
+                    headerStyle: { backgroundColor: colors.card },
+                    headerRight: () => (
+                        <TouchableOpacity style={styles.headerButton} onPress={handleEdit}>
+                            <Ionicons name="pencil" size={24} color={colors.primary} />
+                        </TouchableOpacity>
+                    ),
+                }}
+            />
 
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 {/* Image */}
-                {item.image_url ? (
-                    <Image source={{ uri: item.image_url }} style={styles.image} />
+                {item.image_path && !imageError ? (
+                    <Image
+                        source={{ uri: item.image_path }}
+                        style={styles.image}
+                        onError={(error) => {
+                            console.log('Image load error:', error, 'Path:', item.image_path);
+                            setImageError(true);
+                        }}
+                    />
                 ) : (
                     <View style={[styles.imagePlaceholder, { backgroundColor: colors.primary + '20' }]}>
                         <Ionicons name="cube-outline" size={64} color={colors.primary} />
@@ -153,18 +156,18 @@ export default function ItemDetail() {
                         <Text style={styles.value}>${item.price.toFixed(2)}</Text>
                     </View>
                     {item.cost_price && (
-                        <View style={styles.infoRow}>
-                            <Text style={styles.label}>Cost Price:</Text>
-                            <Text style={styles.value}>${item.cost_price.toFixed(2)}</Text>
-                        </View>
-                    )}
-                    {item.cost_price && (
-                        <View style={styles.infoRow}>
-                            <Text style={styles.label}>Margin:</Text>
-                            <Text style={[styles.value, { color: colors.success }]}>
-                                {(((item.price - item.cost_price) / item.price) * 100).toFixed(1)}%
-                            </Text>
-                        </View>
+                        <>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.label}>Cost Price:</Text>
+                                <Text style={styles.value}>${item.cost_price.toFixed(2)}</Text>
+                            </View>
+                            <View style={styles.infoRow}>
+                                <Text style={styles.label}>Margin:</Text>
+                                <Text style={[styles.value, { color: colors.success }]}>
+                                    {(((item.price - item.cost_price) / item.price) * 100).toFixed(1)}%
+                                </Text>
+                            </View>
+                        </>
                     )}
                 </View>
 
@@ -208,15 +211,6 @@ export default function ItemDetail() {
                         <Text style={styles.sectionTitle}>SKU</Text>
                         <View style={[styles.card, { backgroundColor: colors.card }]}>
                             <Text style={styles.skuText}>{item.sku}</Text>
-                            <TouchableOpacity
-                                style={styles.copyButton}
-                                onPress={() => {
-                                    // Copy to clipboard (would need @react-native-clipboard/clipboard)
-                                    Alert.alert('Copied', 'SKU copied to clipboard');
-                                }}
-                            >
-                                <Ionicons name="copy" size={20} color={colors.primary} />
-                            </TouchableOpacity>
                         </View>
                     </View>
                 )}
@@ -262,26 +256,12 @@ const createStyles = (colors: any) =>
             flex: 1,
             backgroundColor: colors.background,
         },
-        header: {
-            flexDirection: 'row',
+        centerContent: {
+            justifyContent: 'center',
             alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 16,
-            paddingTop: 12,
-            paddingBottom: 12,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-            backgroundColor: colors.card,
         },
         headerButton: {
             padding: 8,
-        },
-        headerTitle: {
-            fontSize: 18,
-            fontWeight: '600',
-            color: colors.text,
-            flex: 1,
-            textAlign: 'center',
         },
         scrollContent: {
             paddingBottom: 32,
@@ -352,9 +332,6 @@ const createStyles = (colors: any) =>
             color: colors.text,
         },
         card: {
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
             borderRadius: 8,
             borderWidth: 1,
             borderColor: colors.border,
@@ -365,10 +342,7 @@ const createStyles = (colors: any) =>
             fontSize: 16,
             fontWeight: '600',
             color: colors.text,
-            fontFamily: 'monospace',
-        },
-        copyButton: {
-            padding: 8,
+            fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
         },
         warningBox: {
             flexDirection: 'row',

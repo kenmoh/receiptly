@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { Stack, useRouter } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Alert,
@@ -15,20 +15,21 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useDocuments } from '../hooks/useDocuments';
 import { useItems } from '../hooks/useItems';
+import { useProfile } from '../hooks/useProfile';
+import { generatePDF, savePDFLocally, sharePDF } from '../lib/pdfGenerator';
 import { DocumentType, Item, LineItem } from '../types';
 
 type LineItemInput = Omit<LineItem, 'id' | 'document_id' | 'created_at'>;
 
 export default function CreateInvoice() {
   const { colors } = useTheme();
-  const { profile } = useAuth();
-  const { createDocument } = useDocuments();
+  const { profile } = useProfile();
+  const { createDocument, getDocumentById, updateDocument } = useDocuments();
   const { items } = useItems();
-  const router = useRouter();
+
 
   const [type, setType] = useState<DocumentType>('invoice');
   const [customerName, setCustomerName] = useState('');
@@ -130,14 +131,32 @@ export default function CreateInvoice() {
         shipping: parseFloat(shipping) || 0,
         total: totals.total,
         notes: notes.trim() || null,
-        pdf_url: null,
+        pdf_path: null,
       };
 
-      await createDocument(doc, lineItems);
+      const docId = await createDocument(doc, lineItems);
+
+      if (status === 'sent' && profile) {
+        // Get the full document with line items and doc_number
+        const fullDoc = await getDocumentById(docId);
+        if (fullDoc) {
+          // Generate PDF
+          const pdfUri = await generatePDF(fullDoc, profile);
+
+          // Save PDF locally
+          const savedPath = await savePDFLocally(pdfUri, fullDoc.doc_number);
+
+          // Update document with PDF path
+          await updateDocument(fullDoc.id, { pdf_path: savedPath });
+
+          // Share PDF
+          await sharePDF(pdfUri, fullDoc.doc_number);
+        }
+      }
 
       Alert.alert(
         'Success',
-        `${type === 'invoice' ? 'Invoice' : 'Receipt'} ${status === 'draft' ? 'saved as draft' : 'created successfully'}`,
+        `${type === 'invoice' ? 'Invoice' : 'Receipt'} ${status === 'draft' ? 'saved as draft' : 'created and shared successfully'}`,
         [{ text: 'OK', onPress: () => router.back() }]
       );
     } catch (error: any) {
@@ -154,14 +173,12 @@ export default function CreateInvoice() {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <Stack.Screen options={{ headerStyle: { backgroundColor: colors.card }, headerTintColor: colors.text }} />
-      {/* <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="close" size={28} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>New {type === 'invoice' ? 'Invoice' : 'Receipt'}</Text>
-        <View style={styles.headerRight} />
-      </View> */}
+      <Stack.Screen options={{
+        title: type === 'invoice' ? 'New Invoice' : 'New Receipt'
+
+
+      }} />
+
 
       {/* Type Toggle */}
       <View style={styles.typeToggle}>
@@ -306,7 +323,7 @@ export default function CreateInvoice() {
                 <View style={styles.lineItemInput}>
                   <Text style={styles.lineItemLabel}>Total</Text>
                   <Text style={styles.lineItemTotal}>
-                    {profile?.currency} {item.total.toFixed(2)}
+                    {profile?.currency || 'USD'} {item.total.toFixed(2)}
                   </Text>
                 </View>
               </View>
@@ -358,7 +375,7 @@ export default function CreateInvoice() {
                       discountType === 'fixed' && styles.discountTypeTextActive,
                     ]}
                   >
-                    {profile?.currency}
+                    {profile?.currency || 'USD'}
                   </Text>
                 </TouchableOpacity>
               </View>
@@ -378,7 +395,7 @@ export default function CreateInvoice() {
           </View>
 
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Shipping ({profile?.currency})</Text>
+            <Text style={styles.label}>Shipping ({profile?.currency || 'USD'})</Text>
             <TextInput
               style={styles.input}
               value={shipping}
@@ -409,7 +426,7 @@ export default function CreateInvoice() {
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Subtotal:</Text>
             <Text style={styles.totalValue}>
-              {profile?.currency} {totals.subtotal.toFixed(2)}
+              {profile?.currency || 'USD'} {totals.subtotal.toFixed(2)}
             </Text>
           </View>
 
@@ -417,7 +434,7 @@ export default function CreateInvoice() {
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Discount:</Text>
               <Text style={[styles.totalValue, { color: colors.error }]}>
-                -{profile?.currency} {totals.discount.toFixed(2)}
+                -{profile?.currency || 'USD'} {totals.discount.toFixed(2)}
               </Text>
             </View>
           )}
@@ -425,7 +442,7 @@ export default function CreateInvoice() {
           <View style={styles.totalRow}>
             <Text style={styles.totalLabel}>Tax ({taxRate}%):</Text>
             <Text style={styles.totalValue}>
-              {profile?.currency} {totals.tax.toFixed(2)}
+              {profile?.currency || 'USD'} {totals.tax.toFixed(2)}
             </Text>
           </View>
 
@@ -433,7 +450,7 @@ export default function CreateInvoice() {
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Shipping:</Text>
               <Text style={styles.totalValue}>
-                {profile?.currency} {parseFloat(shipping).toFixed(2)}
+                {profile?.currency || 'USD'} {parseFloat(shipping).toFixed(2)}
               </Text>
             </View>
           )}
@@ -443,16 +460,16 @@ export default function CreateInvoice() {
           <View style={styles.totalRow}>
             <Text style={styles.grandTotalLabel}>Total:</Text>
             <Text style={styles.grandTotalValue}>
-              {profile?.currency} {totals.total.toFixed(2)}
+              {profile?.currency || 'USD'} {totals.total.toFixed(2)}
             </Text>
           </View>
         </View>
       </ScrollView>
 
       {/* Action Buttons */}
-      <View style={[styles.actions]}>
+      <View style={styles.actions}>
         <TouchableOpacity
-          style={[styles.actionButton, styles.draftButton, { marginBottom: 30 }]}
+          style={[styles.actionButton, styles.draftButton]}
           onPress={() => handleSave('draft')}
           disabled={loading}
         >
@@ -460,12 +477,12 @@ export default function CreateInvoice() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.actionButton, styles.createButton, { marginBottom: 30 }]}
+          style={[styles.actionButton, styles.createButton]}
           onPress={() => handleSave('sent')}
           disabled={loading}
         >
           <Text style={styles.createButtonText}>
-            {loading ? 'Creating...' : 'Create & Send'}
+            {loading ? 'Creating...' : 'Create & Share'}
           </Text>
         </TouchableOpacity>
       </View>
@@ -500,7 +517,7 @@ export default function CreateInvoice() {
                     <Text style={styles.itemOptionStock}>Stock: {item.stock}</Text>
                   </View>
                   <Text style={styles.itemOptionPrice}>
-                    {profile?.currency} {item.price.toFixed(2)}
+                    {profile?.currency || 'USD'} {item.price.toFixed(2)}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -604,6 +621,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   form: {
     flex: 1,
+    marginBottom: 25
   },
   formContent: {
     padding: 16,
@@ -650,7 +668,6 @@ const createStyles = (colors: any) => StyleSheet.create({
     padding: 16,
     fontSize: 16,
     color: colors.text,
-    height: 56,
   },
   textArea: {
     height: 100,
@@ -741,11 +758,12 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
     overflow: 'hidden',
-    height: 56,
+    height: 55,
+    alignItems: 'center'
   },
   discountTypeButton: {
     flex: 1,
-    paddingVertical: 12,
+    paddingVertical: 18,
     alignItems: 'center',
   },
   discountTypeButtonActive: {
@@ -765,7 +783,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
     padding: 16,
-    marginBottom: 120,
+    marginBottom: 80,
   },
   totalRow: {
     flexDirection: 'row',
@@ -808,6 +826,7 @@ const createStyles = (colors: any) => StyleSheet.create({
     backgroundColor: colors.background,
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    marginBottom: 20
   },
   actionButton: {
     flex: 1,
@@ -907,3 +926,4 @@ const createStyles = (colors: any) => StyleSheet.create({
     color: '#ffffff',
   },
 });
+

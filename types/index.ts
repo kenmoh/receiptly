@@ -11,31 +11,33 @@ export interface Profile {
   tax_rate: number;
   created_at: string;
   updated_at: string;
+  logo_path?: string;
 }
 
 export interface Item {
   id: string;
-  seller_id: string;
+
   name: string;
   sku: string | null;
   description: string | null;
   price: number;
   cost_price: number | null;
   category: string | null;
-  image_url: string | null;
+  image_path: string | null;
   stock: number;
+  total_sold?: number;
   low_stock_threshold: number;
   created_at: string;
   updated_at: string;
 }
 
-export type InvoiceStatus = 'draft' | 'sent' | 'paid' | 'overdue' | 'cancelled';
-export type DocumentType = 'invoice' | 'receipt';
-export type DiscountType = 'fixed' | 'percent';
+export type InvoiceStatus = "draft" | "sent" | "paid" | "overdue" | "cancelled";
+export type DocumentType = "invoice" | "receipt";
+export type DiscountType = "fixed" | "percent";
 
 export interface Document {
   id: string;
-  seller_id: string;
+
   customer_name: string;
   customer_email: string | null;
   customer_phone: string | null;
@@ -52,7 +54,7 @@ export interface Document {
   shipping: number;
   total: number;
   notes: string | null;
-  pdf_url: string | null;
+  pdf_path: string | null;
   created_at: string;
   updated_at: string;
   line_items?: LineItem[];

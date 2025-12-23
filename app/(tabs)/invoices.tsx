@@ -10,16 +10,17 @@ import {
   Alert,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useProfile } from '../../hooks/useProfile';
 import { useDocuments } from '../../hooks/useDocuments';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../../contexts/AuthContext';
 import { Document, InvoiceStatus } from '../../types';
 import { format } from 'date-fns';
 
 export default function Invoices() {
   const { colors } = useTheme();
-  const { profile } = useAuth();
+    const styles = createStyles(colors);
+  const { profile } = useProfile();
   const { documents, loading, deleteDocument, refreshDocuments } = useDocuments();
   const router = useRouter();
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,7 +123,7 @@ export default function Invoices() {
         <View style={styles.docRow}>
           <Text style={styles.docLabel}>Amount:</Text>
           <Text style={styles.docAmount}>
-            {profile?.currency} {item.total.toFixed(2)}
+            {profile?.currency || 'USD'} {item.total.toFixed(2)}
           </Text>
         </View>
         <View style={styles.docRow}>
@@ -150,7 +151,7 @@ export default function Invoices() {
     </TouchableOpacity>
   );
 
-  const styles = createStyles(colors);
+
 
   return (
     <View style={styles.container}>
@@ -430,3 +431,5 @@ const createStyles = (colors: any) => StyleSheet.create({
     fontWeight: '600',
   },
 });
+
+

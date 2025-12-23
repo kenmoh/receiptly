@@ -31,7 +31,7 @@ CREATE TABLE public.items (
   price NUMERIC(10,2) NOT NULL CHECK (price >= 0),
   cost_price NUMERIC(10,2) CHECK (cost_price >= 0),
   category TEXT,
-  image_url TEXT,
+  image_path TEXT,
   stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
   low_stock_threshold INTEGER DEFAULT 5,
   created_at TIMESTAMPTZ DEFAULT NOW(),
@@ -58,7 +58,7 @@ CREATE TABLE public.documents (
   shipping NUMERIC(10,2) DEFAULT 0,
   total NUMERIC(10,2) NOT NULL DEFAULT 0,
   notes TEXT,
-  pdf_url TEXT,
+  pdf_path TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );

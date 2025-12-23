@@ -1,295 +1,284 @@
-import { useAuth } from '@/contexts/AuthContext';
-import { useTheme } from '@/contexts/ThemeContext';
-import { supabase } from '@/lib/supabase';
-import { Ionicons } from '@expo/vector-icons';
-import * as FileSystem from 'expo-file-system';
-import * as ImagePicker from 'expo-image-picker';
-import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-    Alert,
-    Image,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    View,
+  View,
+  Text,
+  StyleSheet,
+  ScrollView,
+  TextInput,
+  TouchableOpacity,
+  KeyboardAvoidingView,
+  Platform,
+  Alert,
+  Image,
 } from 'react-native';
+import { useTheme } from '../contexts/ThemeContext';
+import { useProfile } from '../hooks/useProfile';
+import { Ionicons } from '@expo/vector-icons';
+import { Stack, router } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import * as FileSystem from 'expo-file-system/legacy';
 
 export default function EditProfile() {
-    const { profile, updateProfile } = useAuth();
-    const { colors } = useTheme();
-    const router = useRouter();
+  const { colors } = useTheme();
+  const { profile, updateProfile } = useProfile();
 
-    const [businessName, setBusinessName] = useState(profile?.business_name || '');
-    const [phone, setPhone] = useState(profile?.phone || '');
-    const [address, setAddress] = useState(profile?.address || '');
-    const [taxId, setTaxId] = useState(profile?.tax_id || '');
-    const [logoUri, setLogoUri] = useState<string | null>(null);
-    const [loading, setLoading] = useState(false);
+  const [businessName, setBusinessName] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [address, setAddress] = useState('');
+  const [taxId, setTaxId] = useState('');
+  const [logoPath, setLogoPath] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-    const pickImage = async () => {
-        const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
-            allowsEditing: true,
-            aspect: [1, 1],
-            quality: 0.8,
-        });
+  useEffect(() => {
+    if (profile) {
+      setBusinessName(profile.business_name);
+      setEmail(profile.email || '');
+      setPhone(profile.phone || '');
+      setAddress(profile.address || '');
+      setTaxId(profile.tax_id || '');
+      setLogoPath(profile.logo_path);
+    }
+  }, [profile]);
 
-        if (!result.canceled) {
-            setLogoUri(result.assets[0].uri);
-        }
-    };
+  const pickImage = async () => {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.8,
+  });
 
-    const uploadLogo = async (uri: string): Promise<string | null> => {
-        try {
-            const fileExt = uri.split('.').pop();
-            const fileName = `${profile?.id}.${fileExt}`;
-            const filePath = `logos/${fileName}`;
+  if (!result.canceled) {
+    const uri = result.assets[0].uri;
+    const fileName = `item_${Date.now()}.jpg`;
+    const destUri = `${FileSystem.documentDirectory}${fileName}`;
 
-            // Read file as base64
-            const base64 = await FileSystem.readAsStringAsync(uri, {
-                encoding: 'base64',
-            });
+    try {
+      await FileSystem.copyAsync({ from: uri, to: destUri });
+      setLogoPath(destUri);
+    } catch (error) {
+      console.error('Error saving image:', error);
+      Alert.alert('Error', 'Failed to save image');
+    }
+  }
+};
 
-            // Convert to blob
-            const { data, error } = await supabase.storage
-                .from('logos')
-                .upload(filePath, decode(base64), {
-                    contentType: `image/${fileExt}`,
-                    upsert: true,
-                });
+  const handleSave = async () => {
+    if (!businessName.trim()) {
+      Alert.alert('Error', 'Business name is required');
+      return;
+    }
 
-            if (error) throw error;
+    setLoading(true);
+    try {
+      await updateProfile({
+        business_name: businessName.trim(),
+        email: email.trim() || null,
+        phone: phone.trim() || null,
+        address: address.trim() || null,
+        tax_id: taxId.trim() || null,
+        logo_path: logoPath,
+      });
 
-            // Get public URL
-            const { data: { publicUrl } } = supabase.storage
-                .from('logos')
-                .getPublicUrl(filePath);
+      Alert.alert('Success', 'Profile updated successfully', [
+        { text: 'OK', onPress: () => router.back() },
+      ]);
+    } catch (error: any) {
+      Alert.alert('Error', error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
 
-            return publicUrl;
-        } catch (error) {
-            console.error('Error uploading logo:', error);
-            return null;
-        }
-    };
+  const styles = createStyles(colors);
 
-    const decode = (base64: string) => {
-        const binaryString = atob(base64);
-        const bytes = new Uint8Array(binaryString.length);
-        for (let i = 0; i < binaryString.length; i++) {
-            bytes[i] = binaryString.charCodeAt(i);
-        }
-        return bytes;
-    };
-
-    const handleSave = async () => {
-        if (!businessName.trim()) {
-            Alert.alert('Error', 'Business name is required');
-            return;
-        }
-
-        setLoading(true);
-        try {
-            let logoUrl = profile?.logo_url;
-
-            if (logoUri) {
-                const uploadedUrl = await uploadLogo(logoUri);
-                if (uploadedUrl) logoUrl = uploadedUrl;
-            }
-
-            await updateProfile({
-                business_name: businessName,
-                phone: phone || null,
-                address: address || null,
-                tax_id: taxId || null,
-                logo_url: logoUrl,
-            });
-
-            Alert.alert('Success', 'Profile updated successfully', [
-                { text: 'OK', onPress: () => router.back() },
-            ]);
-        } catch (error: any) {
-            Alert.alert('Error', error.message);
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    const styles = createStyles(colors);
-
-    return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+  return (
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <Stack.Screen options={{
+        headerRight: ()=>(
+           <TouchableOpacity
+          onPress={handleSave}
+          disabled={loading}
+          style={styles.saveButton}
         >
-            <View style={styles.header}>
-                <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={24} color={colors.text} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Edit Profile</Text>
-                <TouchableOpacity
-                    onPress={handleSave}
-                    disabled={loading}
-                    style={styles.saveButton}
-                >
-                    <Text style={[styles.saveButtonText, loading && styles.saveButtonTextDisabled]}>
-                        {loading ? 'Saving...' : 'Save'}
-                    </Text>
-                </TouchableOpacity>
+          <Text style={[styles.saveButtonText, loading && styles.saveButtonTextDisabled]}>
+            {loading ? 'Saving...' : 'Save'}
+          </Text>
+        </TouchableOpacity>)
+      }}/>
+      
+
+      <ScrollView style={styles.form} contentContainerStyle={styles.formContent}>
+        {/* Logo */}
+        <TouchableOpacity style={styles.logoContainer} onPress={pickImage}>
+          {logoPath ? (
+            <Image source={{ uri: logoPath }} style={styles.logo} />
+          ) : (
+            <View style={styles.logoPlaceholder}>
+              <Ionicons name="camera" size={32} color={colors.textSecondary} />
+              <Text style={styles.logoText}>Add Logo</Text>
             </View>
+          )}
+        </TouchableOpacity>
 
-            <ScrollView contentContainerStyle={styles.scrollContent}>
-                <TouchableOpacity style={styles.logoContainer} onPress={pickImage}>
-                    {logoUri ? (
-                        <Image source={{ uri: logoUri }} style={styles.logo} />
-                    ) : profile?.logo_url ? (
-                        <Image source={{ uri: profile.logo_url }} style={styles.logo} />
-                    ) : (
-                        <View style={styles.logoPlaceholder}>
-                            <Ionicons name="camera" size={32} color={colors.textSecondary} />
-                            <Text style={styles.logoText}>Edit Logo</Text>
-                        </View>
-                    )}
-                </TouchableOpacity>
+        {/* Business Name */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Business Name *</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="My Business"
+            placeholderTextColor={colors.textSecondary}
+            value={businessName}
+            onChangeText={setBusinessName}
+          />
+        </View>
 
-                <View style={styles.inputContainer}>
-                    <Ionicons name="business-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Business Name *"
-                        placeholderTextColor={colors.textSecondary}
-                        value={businessName}
-                        onChangeText={setBusinessName}
-                    />
-                </View>
+        {/* Email */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Email</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="email@example.com"
+            placeholderTextColor={colors.textSecondary}
+            value={email}
+            onChangeText={setEmail}
+            keyboardType="email-address"
+            autoCapitalize="none"
+          />
+        </View>
 
-                <View style={styles.inputContainer}>
-                    <Ionicons name="call-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Phone Number"
-                        placeholderTextColor={colors.textSecondary}
-                        value={phone}
-                        onChangeText={setPhone}
-                        keyboardType="phone-pad"
-                    />
-                </View>
+        {/* Phone */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Phone</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="+1 234 567 8900"
+            placeholderTextColor={colors.textSecondary}
+            value={phone}
+            onChangeText={setPhone}
+            keyboardType="phone-pad"
+          />
+        </View>
 
-                <View style={styles.inputContainer}>
-                    <Ionicons name="location-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Business Address"
-                        placeholderTextColor={colors.textSecondary}
-                        value={address}
-                        onChangeText={setAddress}
-                        multiline
-                    />
-                </View>
+        {/* Address */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Address</Text>
+          <TextInput
+            style={[styles.input, styles.textArea]}
+            placeholder="Business address"
+            placeholderTextColor={colors.textSecondary}
+            value={address}
+            onChangeText={setAddress}
+            multiline
+            numberOfLines={3}
+          />
+        </View>
 
-                <View style={styles.inputContainer}>
-                    <Ionicons name="document-text-outline" size={20} color={colors.textSecondary} style={styles.inputIcon} />
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Tax ID (Optional)"
-                        placeholderTextColor={colors.textSecondary}
-                        value={taxId}
-                        onChangeText={setTaxId}
-                    />
-                </View>
-            </ScrollView>
-        </KeyboardAvoidingView>
-    );
+        {/* Tax ID */}
+        <View style={styles.inputGroup}>
+          <Text style={styles.label}>Tax ID</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Tax identification number"
+            placeholderTextColor={colors.textSecondary}
+            value={taxId}
+            onChangeText={setTaxId}
+          />
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
 }
 
-const createStyles = (colors: any) =>
-    StyleSheet.create({
-        container: {
-            flex: 1,
-            backgroundColor: colors.background,
-        },
-        header: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 16,
-            paddingTop: 12,
-            paddingBottom: 12,
-            borderBottomWidth: 1,
-            borderBottomColor: colors.border,
-            backgroundColor: colors.card,
-        },
-        backButton: {
-            padding: 8,
-        },
-        headerTitle: {
-            fontSize: 18,
-            fontWeight: '600',
-            color: colors.text,
-            flex: 1,
-            textAlign: 'center',
-        },
-        saveButton: {
-            padding: 8,
-        },
-        saveButtonText: {
-            color: colors.primary,
-            fontSize: 16,
-            fontWeight: '600',
-        },
-        saveButtonTextDisabled: {
-            opacity: 0.5,
-        },
-        scrollContent: {
-            padding: 24,
-        },
-        logoContainer: {
-            alignSelf: 'center',
-            marginBottom: 32,
-        },
-        logo: {
-            width: 120,
-            height: 120,
-            borderRadius: 60,
-        },
-        logoPlaceholder: {
-            width: 120,
-            height: 120,
-            borderRadius: 60,
-            backgroundColor: colors.card,
-            borderWidth: 2,
-            borderStyle: 'dashed',
-            borderColor: colors.border,
-            justifyContent: 'center',
-            alignItems: 'center',
-        },
-        logoText: {
-            marginTop: 8,
-            fontSize: 12,
-            color: colors.textSecondary,
-        },
-        inputContainer: {
-            flexDirection: 'row',
-            alignItems: 'center',
-            backgroundColor: colors.card,
-            borderRadius: 12,
-            marginBottom: 16,
-            paddingHorizontal: 16,
-            borderWidth: 1,
-            borderColor: colors.border,
-            minHeight: 56,
-        },
-        inputIcon: {
-            marginRight: 12,
-        },
-        input: {
-            flex: 1,
-            fontSize: 16,
-            color: colors.text,
-            paddingVertical: 16,
-        },
-    });
+const createStyles = (colors: any) => StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  backButton: {
+    padding: 4,
+  },
+  headerTitle: {
+    fontSize: 18,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  saveButton: {
+    padding: 4,
+  },
+  saveButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: colors.primary,
+  },
+  saveButtonTextDisabled: {
+    opacity: 0.5,
+  },
+  form: {
+    flex: 1,
+  },
+  formContent: {
+    padding: 20,
+  },
+  logoContainer: {
+    alignSelf: 'center',
+    marginBottom: 32,
+  },
+  logo: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+  },
+  logoPlaceholder: {
+    width: 120,
+    height: 120,
+    borderRadius: 60,
+    backgroundColor: colors.card,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  logoText: {
+    marginTop: 8,
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  inputGroup: {
+    marginBottom: 20,
+  },
+  label: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: 8,
+  },
+  input: {
+    backgroundColor: colors.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: 16,
+    fontSize: 16,
+    color: colors.text,
+  },
+  textArea: {
+    height: 80,
+    textAlignVertical: 'top',
+  },
+});
+

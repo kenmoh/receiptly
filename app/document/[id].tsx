@@ -12,20 +12,22 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
-import { generatePDF, savePDFToSupabase, sharePDF } from '../../lib/pdfGenerator';
-import { supabase } from '../../lib/supabase';
+import { useDocuments } from '../../hooks/useDocuments';
+import { useProfile } from '../../hooks/useProfile';
+import { generatePDF, savePDFLocally, sharePDF } from '../../lib/pdfGenerator';
 import { Document, InvoiceStatus } from '../../types';
 
 export default function DocumentDetail() {
   const { colors } = useTheme();
-  const { profile } = useAuth();
+  const { profile } = useProfile();
   const router = useRouter();
   const { id } = useLocalSearchParams();
+  const { updateDocument, deleteDocument, getDocumentById } = useDocuments();
   const [document, setDocument] = useState<Document | null>(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const styles = createStyles(colors);
 
   useEffect(() => {
     loadDocument();
@@ -33,17 +35,8 @@ export default function DocumentDetail() {
 
   const loadDocument = async () => {
     try {
-      const { data, error } = await supabase
-        .from('documents')
-        .select(`
-          *,
-          line_items (*)
-        `)
-        .eq('id', id)
-        .single();
-
-      if (error) throw error;
-      setDocument(data);
+      const doc = await getDocumentById(id as string);
+      setDocument(doc);
     } catch (error) {
       console.error('Error loading document:', error);
       Alert.alert('Error', 'Failed to load document');
@@ -57,15 +50,12 @@ export default function DocumentDetail() {
     if (!document) return;
 
     try {
-      const { error } = await supabase
-        .from('documents')
-        .update({ status: newStatus })
-        .eq('id', document.id);
-
-      if (error) throw error;
-
+      await updateDocument(document.id, { status: newStatus });
       setDocument({ ...document, status: newStatus });
       Alert.alert('Success', `Status updated to ${newStatus}`);
+
+      // Reload to get updated data (stock changes etc)
+      await loadDocument();
     } catch (error: any) {
       Alert.alert('Error', error.message);
     }
@@ -79,19 +69,17 @@ export default function DocumentDetail() {
       // Generate PDF
       const pdfUri = await generatePDF(document, profile);
 
-      // Save to Supabase Storage
-      const publicUrl = await savePDFToSupabase(pdfUri, document.id, supabase);
+      // Save PDF locally
+      const savedPath = await savePDFLocally(pdfUri, document.doc_number);
 
-      // Update document with PDF URL
-      await supabase
-        .from('documents')
-        .update({ pdf_url: publicUrl })
-        .eq('id', document.id);
+      // Update document with PDF path
+      await updateDocument(document.id, { pdf_path: savedPath });
 
       // Share PDF
       await sharePDF(pdfUri, document.doc_number);
 
-      setDocument({ ...document, pdf_url: publicUrl });
+      setDocument({ ...document, pdf_path: savedPath });
+      Alert.alert('Success', 'PDF generated and saved');
     } catch (error: any) {
       Alert.alert('Error', error.message);
     } finally {
@@ -104,7 +92,7 @@ export default function DocumentDetail() {
 
     const message = `${document.type === 'invoice' ? 'Invoice' : 'Receipt'} ${document.doc_number}
 Customer: ${document.customer_name}
-Amount: ${profile?.currency} ${document.total.toFixed(2)}
+Amount: ${profile?.currency || 'USD'} ${document.total.toFixed(2)}
 Status: ${document.status}`;
 
     try {
@@ -135,7 +123,7 @@ Status: ${document.status}`;
           style: 'destructive',
           onPress: async () => {
             try {
-              await supabase.from('documents').delete().eq('id', document.id);
+              await deleteDocument(document.id);
               Alert.alert('Success', 'Document deleted', [
                 { text: 'OK', onPress: () => router.back() },
               ]);
@@ -147,8 +135,6 @@ Status: ${document.status}`;
       ]
     );
   };
-
-  const styles = createStyles(colors);
 
   const getStatusColor = (status: InvoiceStatus) => {
     switch (status) {
@@ -167,7 +153,7 @@ Status: ${document.status}`;
 
   if (loading) {
     return (
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
+      <View style={[styles.container, { backgroundColor: colors.background, justifyContent: 'center', alignItems: 'center' }]}>
         <ActivityIndicator size="large" color={colors.primary} />
       </View>
     );
@@ -177,16 +163,20 @@ Status: ${document.status}`;
     return null;
   }
 
+
   return (
     <View style={styles.container}>
       <Stack.Screen options={{
-        title: `${loading ? 'Loading...' : document.doc_number}`,
-        headerRight: () => (<TouchableOpacity onPress={handleShare} style={styles.shareButton}>
-          <Ionicons name="share-outline" size={24} color={colors.text} />
-        </TouchableOpacity>),
-        headerStyle: { backgroundColor: colors.card },
-        headerTintColor: colors.text,
-      }} />
+        title: document.doc_number,
+        headerRight: () => (
+          <TouchableOpacity onPress={handleShare} style={styles.shareButton}>
+            <Ionicons name="share-outline" size={24} color={colors.text} />
+          </TouchableOpacity>
+        ),
+
+      }}
+
+      />
 
 
       <ScrollView style={styles.content}>
@@ -240,20 +230,20 @@ Status: ${document.status}`;
         {/* Line Items */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Items</Text>
-          {document.line_items?.map((item, index) => (
+          {document.line_items?.map((item) => (
             <View key={item.id} style={styles.lineItem}>
               <View style={styles.lineItemHeader}>
                 <Text style={styles.lineItemName}>{item.item_name}</Text>
                 <Text style={styles.lineItemTotal}>
-                  {profile?.currency} {item.total.toFixed(2)}
+                  {profile?.currency || 'USD'} {item.total.toFixed(2)}
                 </Text>
               </View>
               {item.item_sku && (
-                <Text style={[styles.lineItemSku, { color: colors.textSecondary }]}>SKU: {item.item_sku}</Text>
+                <Text style={styles.lineItemSku}>SKU: {item.item_sku}</Text>
               )}
               <View style={styles.lineItemDetails}>
                 <Text style={styles.lineItemDetail}>
-                  Qty: {item.quantity} × {profile?.currency} {item.unit_price.toFixed(2)}
+                  Qty: {item.quantity} × {profile?.currency || 'USD'} {item.unit_price.toFixed(2)}
                 </Text>
               </View>
             </View>
@@ -267,7 +257,7 @@ Status: ${document.status}`;
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Subtotal:</Text>
               <Text style={styles.totalValue}>
-                {profile?.currency} {document.subtotal.toFixed(2)}
+                {profile?.currency || 'USD'} {document.subtotal.toFixed(2)}
               </Text>
             </View>
 
@@ -277,7 +267,7 @@ Status: ${document.status}`;
                   Discount {document.discount_type === 'percent' ? `(${document.discount_value}%)` : ''}:
                 </Text>
                 <Text style={[styles.totalValue, { color: colors.error }]}>
-                  -{profile?.currency}{' '}
+                  -{profile?.currency || 'USD'}{' '}
                   {(document.discount_type === 'fixed'
                     ? document.discount_value
                     : (document.subtotal * document.discount_value) / 100
@@ -289,7 +279,7 @@ Status: ${document.status}`;
             <View style={styles.totalRow}>
               <Text style={styles.totalLabel}>Tax ({document.tax_rate}%):</Text>
               <Text style={styles.totalValue}>
-                {profile?.currency} {document.tax_amount.toFixed(2)}
+                {profile?.currency || 'USD'} {document.tax_amount.toFixed(2)}
               </Text>
             </View>
 
@@ -297,7 +287,7 @@ Status: ${document.status}`;
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>Shipping:</Text>
                 <Text style={styles.totalValue}>
-                  {profile?.currency} {document.shipping.toFixed(2)}
+                  {profile?.currency || 'USD'} {document.shipping.toFixed(2)}
                 </Text>
               </View>
             )}
@@ -307,7 +297,7 @@ Status: ${document.status}`;
             <View style={styles.totalRow}>
               <Text style={styles.grandTotalLabel}>Total:</Text>
               <Text style={styles.grandTotalValue}>
-                {profile?.currency} {document.total.toFixed(2)}
+                {profile?.currency || 'USD'} {document.total.toFixed(2)}
               </Text>
             </View>
           </View>
@@ -324,7 +314,7 @@ Status: ${document.status}`;
         )}
 
         {/* Actions */}
-        <View style={[styles.section, { marginBottom: 30 }]}>
+        <View style={styles.section}>
           <TouchableOpacity
             style={[styles.actionButton, styles.pdfButton]}
             onPress={handleGeneratePDF}
@@ -332,7 +322,7 @@ Status: ${document.status}`;
           >
             <Ionicons name="document-text-outline" size={20} color="#ffffff" />
             <Text style={styles.actionButtonText}>
-              {generating ? 'Generating PDF...' : 'Generate & Share PDF'}
+              {generating ? 'Generating PDF...' : 'Share PDF'}
             </Text>
           </TouchableOpacity>
 
@@ -371,7 +361,6 @@ Status: ${document.status}`;
   );
 }
 
-
 const createStyles = (colors: any) => StyleSheet.create({
   container: {
     flex: 1,
@@ -379,26 +368,23 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: colors.card,
+    justifyContent: 'space-between',
+    padding: 16,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    backgroundColor: colors.card,
   },
   backButton: {
-    padding: 8,
-  },
-  shareButton: {
-    padding: 8,
+    padding: 4,
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '600',
     color: colors.text,
-    flex: 1,
-    textAlign: 'center',
+  },
+  shareButton: {
+    padding: 4,
   },
   content: {
     flex: 1,
@@ -432,6 +418,7 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   section: {
     padding: 16,
+    marginBottom: 20,
   },
   sectionTitle: {
     fontSize: 16,
@@ -497,29 +484,20 @@ const createStyles = (colors: any) => StyleSheet.create({
   },
   lineItemSku: {
     fontSize: 12,
-  },
-  lineItemDetail: {
-    fontSize: 12,
     color: colors.textSecondary,
-    marginTop: 4,
+    marginBottom: 4,
   },
   lineItemDetails: {
-    marginTop: 8,
+    flexDirection: 'row',
   },
-  totalSection: {
-    padding: 16,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-    marginVertical: 12,
+  lineItemDetail: {
+    fontSize: 14,
+    color: colors.textSecondary,
   },
   totalRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 8,
   },
   totalLabel: {
     fontSize: 14,
@@ -530,30 +508,33 @@ const createStyles = (colors: any) => StyleSheet.create({
     fontWeight: '600',
     color: colors.text,
   },
-  grandTotal: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.primary,
+  divider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginVertical: 12,
   },
   grandTotalLabel: {
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
     color: colors.text,
   },
   grandTotalValue: {
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: '700',
     color: colors.primary,
   },
+  notesText: {
+    fontSize: 14,
+    color: colors.text,
+    lineHeight: 20,
+  },
   actionButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    marginHorizontal: 0,
-    marginBottom: 12,
-    borderRadius: 12,
-    alignItems: 'center',
     flexDirection: 'row',
+    alignItems: 'center',
     justifyContent: 'center',
+    padding: 16,
+    borderRadius: 12,
+    marginBottom: 12,
     gap: 8,
   },
   pdfButton: {
@@ -569,29 +550,8 @@ const createStyles = (colors: any) => StyleSheet.create({
     backgroundColor: colors.error,
   },
   actionButtonText: {
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: '600',
     color: '#ffffff',
-  },
-  notesText: {
-    fontSize: 14,
-    color: colors.text,
-    lineHeight: 20,
-  },
-  statusActions: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
-  },
-  statusButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
-    alignItems: 'center',
-    borderWidth: 1,
-  },
-  statusButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
 });
